@@ -125,7 +125,8 @@ network fixture; this checks the permitted origin, not the external video servic
 
 ### Browser console before and after
 
-These Chrome DevTools captures compare production builds of master `65de467` and
+The [PR #240 description](https://github.com/Raktim94/orderrestro/pull/240) contains
+Chrome DevTools captures comparing production builds of master `65de467` and
 the fix at `773ae45`. Both use **report-only**, the same Chrome version, English,
 dark mode, a 720 × 900 page viewport and synthetic setup-status data. DevTools is
 attached before loading `/login`; its console has no text filter. Entering a
@@ -137,20 +138,6 @@ In this reproduction, the earlier build emitted **26 CSP violations**: 24
 **zero**. These counts describe this page load and validation attempt, not every
 possible application flow. Report-only allows the page to run in both versions.
 The red password message is expected form validation, not a runtime failure.
-
-<details>
-<summary>Before — missing script nonces and eval reports</summary>
-
-![Earlier production login with CSP reports in Chrome DevTools](assets/csp-console-before.png)
-
-</details>
-
-<details>
-<summary>After — the same validation, with no CSP reports</summary>
-
-![Fixed production login with an empty Chrome DevTools console](assets/csp-console-after.png)
-
-</details>
 
 To check a configured test installation manually, open DevTools before navigating
 to `/login`, keep all default console levels visible, enter a valid-format test
