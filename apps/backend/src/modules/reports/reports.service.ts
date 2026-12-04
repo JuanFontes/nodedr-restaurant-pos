@@ -75,14 +75,17 @@ export const SALES_REPORT_KEYS: ReadonlySet<string> = new Set([
   'staff-sales',
 ]);
 
+function reportPermission(key: string): string | undefined {
+  if (key === 'production-variance') return 'production.report';
+  if (SALES_REPORT_KEYS.has(key)) return 'dashboard.sales.view';
+}
+
 export function canViewReport(
   permissions: readonly string[],
   key: string,
 ): boolean {
-  return (
-    !SALES_REPORT_KEYS.has(key) ||
-    permissionSatisfied(permissions, 'dashboard.sales.view')
-  );
+  const permission = reportPermission(key);
+  return !permission || permissionSatisfied(permissions, permission);
 }
 
 export function assertCanViewReport(
@@ -90,7 +93,9 @@ export function assertCanViewReport(
   key: string,
 ): void {
   if (!canViewReport(permissions, key)) {
-    throw new ForbiddenException('Missing permission: dashboard.sales.view');
+    throw new ForbiddenException(
+      `Missing permission: ${reportPermission(key)}`,
+    );
   }
 }
 
@@ -815,64 +820,54 @@ export class ReportsService {
       }
 
       case 'production-variance': {
-        // Theoretical (recipe-expected) vs actual ingredient consumption across
-        // posted production vouchers in the range. Reads figures frozen at
-        // posting; draft and reversed vouchers never appear.
-        const entries = await this.prisma.productionEntry.findMany({
+        // Aggregate the complete range in PostgreSQL. Limiting source vouchers
+        // would silently turn a period report into a partial total.
+        const groups = await this.prisma.productionLine.groupBy({
+          by: ['ingredientId'],
           where: {
-            branchId,
-            status: 'POSTED',
-            producedAt: range,
+            role: 'INPUT',
+            entry: { branchId, status: 'POSTED', producedAt: range },
           },
-          orderBy: [{ producedAt: 'asc' }, { entryNo: 'asc' }],
-          take: 2000,
-          include: {
-            lines: {
-              where: { role: 'INPUT' },
-              include: { ingredient: { select: { name: true, unit: true } } },
-              orderBy: { id: 'asc' },
-            },
-          },
+          _sum: { expectedQuantity: true, quantity: true },
+          _count: { _all: true, expectedQuantity: true },
         });
-        const byIng = new Map<
-          string,
-          {
-            name: string;
-            unit: string;
-            expected: number;
-            actual: number;
-            voucherCount: number;
-          }
-        >();
-        for (const e of entries) {
-          for (const l of e.lines) {
-            const existing = byIng.get(l.ingredientId) ?? {
-              name: l.ingredient.name,
-              unit: l.ingredient.unit,
-              expected: 0,
-              actual: 0,
-              voucherCount: 0,
-            };
-            existing.expected += Number(l.expectedQuantity ?? 0);
-            existing.actual += Number(l.quantity);
-            existing.voucherCount++;
-            byIng.set(l.ingredientId, existing);
-          }
-        }
-        const rows = [...byIng.entries()]
-          .map(([, i]) => {
-            const variance = i.actual - i.expected;
-            return [
-              i.name,
-              i.unit,
-              round2(i.expected),
-              round2(i.actual),
-              round2(variance),
-              i.expected > 0 ? round2((variance / i.expected) * 100) : 0,
-              i.voucherCount,
-            ];
-          })
-          .sort((a, b) => Math.abs(Number(b[4])) - Math.abs(Number(a[4])));
+        const ingredients = await this.prisma.ingredient.findMany({
+          where: { branchId, id: { in: groups.map((g) => g.ingredientId) } },
+          select: { id: true, name: true, unit: true },
+        });
+        const byId = new Map(ingredients.map((i) => [i.id, i]));
+        const rows = groups.map((g) => {
+          const ingredient = byId.get(g.ingredientId)!;
+          // A voucher contains at most one input line per ingredient. Count
+          // recorded expectations (including zero), not just their SQL sum.
+          const missing = g._count._all - g._count.expectedQuantity;
+          const actual = g._sum.quantity ?? new Prisma.Decimal(0);
+          const expected = missing === 0 ? g._sum.expectedQuantity : null;
+          const variance = expected === null ? null : actual.minus(expected);
+          return [
+            ingredient.name,
+            ingredient.unit,
+            expected?.toDecimalPlaces(3).toNumber() ?? null,
+            actual.toDecimalPlaces(3).toNumber(),
+            variance?.toDecimalPlaces(3).toNumber() ?? null,
+            expected?.gt(0)
+              ? variance!.div(expected).mul(100).toDecimalPlaces(2).toNumber()
+              : null,
+            g._count._all,
+            missing,
+          ];
+        });
+        rows.sort((a, b) => {
+          // Known variances first, largest absolute quantity first; stable
+          // ingredient names break ties. Unknown is never a numeric zero.
+          if (a[4] === null && b[4] !== null) return 1;
+          if (b[4] === null && a[4] !== null) return -1;
+          return (
+            Math.abs(Number(b[4])) - Math.abs(Number(a[4])) ||
+            String(a[0]).localeCompare(String(b[0]))
+          );
+        });
+        // There is no meaningful grand total across ingredients/stock units.
         return out(
           [
             'Ingredient',
@@ -882,17 +877,9 @@ export class ReportsService {
             'Variance',
             'Variance %',
             'Vouchers',
+            'Vouchers without expected qty',
           ],
           rows,
-          [
-            'Total',
-            '',
-            round2(rows.reduce((a, r) => a + Number(r[2]), 0)),
-            round2(rows.reduce((a, r) => a + Number(r[3]), 0)),
-            round2(rows.reduce((a, r) => a + Number(r[4]), 0)),
-            '',
-            '',
-          ],
         );
       }
 

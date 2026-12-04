@@ -1,169 +1,170 @@
-import { BadRequestException } from '@nestjs/common';
-import { ReportsService } from './reports.service';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  assertCanViewReport,
+  canViewReport,
+  ReportsService,
+} from './reports.service';
 
-type ProdLine = {
-  role: string;
-  ingredientId: string;
-  ingredient: { name: string; unit: string };
-  expectedQuantity: number | null;
-  quantity: number;
-};
-
-type ProdEntry = {
-  id: string;
-  entryNo: string;
-  status: string;
-  producedAt: Date;
-  branchId: string;
-  lines: ProdLine[];
-};
-
-function make(productionEntries: ProdEntry[]) {
-  const findMany = jest.fn().mockResolvedValue(productionEntries);
-  const prisma = { productionEntry: { findMany } } as never;
-  const time = {
-    tzForBranch: jest.fn().mockResolvedValue('Asia/Kolkata'),
-  } as never;
-  const accounting = {} as never;
-  const svc = new ReportsService(prisma, time, accounting);
-  return { svc, findMany, time };
+// PostgreSQL aggregation/filtering is exercised in reports-production-variance.e2e-spec.ts.
+// These fixtures represent its Decimal sums and non-null counts, not a second aggregation algorithm.
+const group = (
+  id: string,
+  expected: string | null,
+  actual: string,
+  vouchers = 1,
+  recorded = vouchers,
+) => ({
+  ingredientId: id,
+  _sum: {
+    expectedQuantity: expected === null ? null : new Prisma.Decimal(expected),
+    quantity: new Prisma.Decimal(actual),
+  },
+  _count: { _all: vouchers, expectedQuantity: recorded },
+});
+const ingredients = [
+  { id: 'tomato', name: 'Tomato', unit: 'KG' },
+  { id: 'milk', name: 'Milk', unit: 'L' },
+];
+function make(groups: ReturnType<typeof group>[]) {
+  const prisma = {
+    productionLine: { groupBy: jest.fn().mockResolvedValue(groups) },
+    ingredient: { findMany: jest.fn().mockResolvedValue(ingredients) },
+  };
+  const svc = new ReportsService(
+    prisma as never,
+    { tzForBranch: () => Promise.resolve('Asia/Kolkata') } as never,
+    {} as never,
+  );
+  const run = () =>
+    svc.run('production-variance', 'b1', '2026-12-01', '2026-12-02');
+  return { svc, run };
 }
 
-const tomatoLine: ProdLine = {
-  role: 'INPUT',
-  ingredientId: 'ing-1',
-  ingredient: { name: 'Tomato', unit: 'KG' },
-  expectedQuantity: 10,
-  quantity: 12,
-};
-const onionLine: ProdLine = {
-  role: 'INPUT',
-  ingredientId: 'ing-2',
-  ingredient: { name: 'Onion', unit: 'KG' },
-  expectedQuantity: 5,
-  quantity: 4.5,
-};
-
-const postedInputEntry: ProdEntry = {
-  id: 'e1',
-  entryNo: 'BATCH-001',
-  status: 'POSTED',
-  producedAt: new Date('2026-12-01T10:00:00Z'),
-  branchId: 'b1',
-  lines: [tomatoLine, onionLine],
-};
-
 describe('ReportsService production-variance', () => {
-  it('computes expected vs actual variance per ingredient', async () => {
-    const { svc, findMany } = make([
-      postedInputEntry,
-      {
-        ...postedInputEntry,
-        id: 'e2',
-        lines: [{ ...tomatoLine, expectedQuantity: 8, quantity: 8 }],
-      },
+  it('computes complete variance and sorts known differences by magnitude', async () => {
+    const { run } = make([
+      group('milk', '5', '4.5'),
+      group('tomato', '18', '20', 2),
     ]);
-    const result = await svc.run(
-      'production-variance',
-      'b1',
-      '2026-12-01',
-      '2026-12-02',
-    );
-    expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          branchId: 'b1',
-          status: 'POSTED',
-          producedAt: expect.any(Object) as unknown,
-        },
-        include: {
-          lines: expect.objectContaining({
-            where: { role: 'INPUT' },
-          }) as unknown,
-        },
-      }),
-    );
-    const rows = result.rows as unknown[][];
-    const tomato = rows.find((r) => r[0] === 'Tomato');
-    expect(tomato).toEqual(['Tomato', 'KG', 18, 20, 2, 11.11, 2]);
-    const onion = rows.find((r) => r[0] === 'Onion');
-    expect(onion).toEqual(['Onion', 'KG', 5, 4.5, -0.5, -10, 1]);
-  });
-
-  it('queries only POSTED entries and INPUT lines', async () => {
-    const { svc, findMany } = make([postedInputEntry]);
-    await svc.run('production-variance', 'b1', '2026-12-01', '2026-12-02');
-    const call = (findMany.mock.calls[0] as unknown[])[0] as {
-      where: { status: string; producedAt: unknown };
-      include: { lines: { where: { role: string } } };
-    };
-    expect(call.where.status).toBe('POSTED');
-    expect(call.include.lines.where.role).toBe('INPUT');
-    const result = await svc.run(
-      'production-variance',
-      'b1',
-      '2026-12-01',
-      '2026-12-02',
-    );
-    const rows = result.rows as unknown[][];
-    expect(rows.find((r) => r[0] === 'Sauce')).toBeUndefined();
-    const tomato = rows.find((r) => r[0] === 'Tomato');
-    expect(tomato).toEqual(['Tomato', 'KG', 10, 12, 2, 20, 1]);
-  });
-
-  it('treats a null expectedQuantity as zero', async () => {
-    const { svc } = make([
-      {
-        ...postedInputEntry,
-        id: 'e2',
-        lines: [{ ...tomatoLine, expectedQuantity: null, quantity: 5 }],
-      },
+    expect((await run()).rows).toEqual([
+      ['Tomato', 'KG', 18, 20, 2, 11.11, 2, 0],
+      ['Milk', 'L', 5, 4.5, -0.5, -10, 1, 0],
     ]);
-    const result = await svc.run(
-      'production-variance',
-      'b1',
-      '2026-12-01',
-      '2026-12-02',
-    );
-    const rows = result.rows as unknown[][];
-    expect(rows[0]).toEqual(['Tomato', 'KG', 0, 5, 5, 0, 1]);
   });
 
-  it('sorts by largest absolute variance first', async () => {
-    const { svc } = make([
-      {
-        ...postedInputEntry,
-        id: 'e2',
-        lines: [
-          {
-            role: 'INPUT',
-            ingredientId: 'a',
-            ingredient: { name: 'Small', unit: 'KG' },
-            expectedQuantity: 10,
-            quantity: 11,
-          },
-          {
-            role: 'INPUT',
-            ingredientId: 'b',
-            ingredient: { name: 'Big', unit: 'KG' },
-            expectedQuantity: 100,
-            quantity: 60,
-          },
-        ],
-      },
+  it('keeps an unrecorded expectation unknown instead of reporting excess usage', async () => {
+    const { run } = make([group('tomato', null, '5', 1, 0)]);
+    expect((await run()).rows[0]).toEqual([
+      'Tomato',
+      'KG',
+      null,
+      5,
+      null,
+      null,
+      1,
+      1,
     ]);
-    const result = await svc.run(
-      'production-variance',
-      'b1',
-      '2026-12-01',
-      '2026-12-02',
-    );
-    const rows = result.rows as unknown[][];
-    expect(rows[0][0]).toBe('Big');
-    expect(rows[1][0]).toBe('Small');
   });
 
-  it('rejects invalid dates', async () => {
+  it('does not compare a partial expected total against all actual consumption', async () => {
+    const { run } = make([group('tomato', '10', '15', 2, 1)]);
+    expect((await run()).rows[0]).toEqual([
+      'Tomato',
+      'KG',
+      null,
+      15,
+      null,
+      null,
+      2,
+      1,
+    ]);
+  });
+
+  it('keeps a recorded zero distinct from unknown, with no defined percentage', async () => {
+    const { run } = make([group('tomato', '0', '5')]);
+    expect((await run()).rows[0]).toEqual([
+      'Tomato',
+      'KG',
+      0,
+      5,
+      5,
+      null,
+      1,
+      0,
+    ]);
+  });
+
+  it('preserves three decimal places for quantities instead of rounding stock to money precision', async () => {
+    const { run } = make([group('tomato', '0.003', '0.004')]);
+    expect((await run()).rows[0]).toEqual([
+      'Tomato',
+      'KG',
+      0.003,
+      0.004,
+      0.001,
+      33.33,
+      1,
+      0,
+    ]);
+  });
+
+  it('keeps an unknown variance separate from zero and after comparable rows', async () => {
+    const { run } = make([
+      group('milk', null, '50', 1, 0),
+      group('tomato', '5', '5'),
+    ]);
+    const { rows } = await run();
+    expect(rows.map((r) => [r[0], r[4]])).toEqual([
+      ['Tomato', 0],
+      ['Milk', null],
+    ]);
+  });
+
+  it('does not publish a grand total across unlike stock units', async () => {
+    const { run } = make([group('tomato', '2', '2'), group('milk', '3', '3')]);
+    expect((await run()).totals).toBeUndefined();
+  });
+
+  it('returns an empty report without an invented zero total', async () => {
+    const { run } = make([]);
+    expect(await run()).toMatchObject({ rows: [] });
+    expect((await run()).totals).toBeUndefined();
+  });
+
+  it('requires manufacturing report access without adding a sales permission requirement', () => {
+    expect(canViewReport(['reports.access'], 'production-variance')).toBe(
+      false,
+    );
+    expect(() =>
+      assertCanViewReport(['reports.access'], 'production-variance'),
+    ).toThrow(ForbiddenException);
+    expect(
+      canViewReport(
+        ['reports.access', 'production.report'],
+        'production-variance',
+      ),
+    ).toBe(true);
+    expect(
+      canViewReport(
+        ['reports.access', 'inventory.manage'],
+        'production-variance',
+      ),
+    ).toBe(true);
+    const { svc } = make([]);
+    expect(
+      svc
+        .catalog(['reports.access'])
+        .some((r) => r.key === 'production-variance'),
+    ).toBe(false);
+    expect(
+      svc
+        .catalog(['reports.access', 'production.report'])
+        .some((r) => r.key === 'production-variance'),
+    ).toBe(true);
+  });
+
+  it('rejects invalid dates and reversed ranges', async () => {
     const { svc } = make([]);
     await expect(
       svc.run('production-variance', 'b1', 'not-a-date', '2026-12-02'),

@@ -3734,5 +3734,13 @@
   "Enter an allergen name between 1 and 120 characters.": "Saisissez un nom d’allergène de 1 à 120 caractères.",
   "Track no more than 100 allergens.": "La liste ne peut pas dépasser 100 allergènes.",
   "Keep the list source within 2,000 characters.": "Limitez la source de la liste à 2 000 caractères.",
-  "Check the allergen list and source before saving.": "Vérifiez la liste des allergènes et sa source avant d’enregistrer."
+  "Check the allergen list and source before saving.": "Vérifiez la liste des allergènes et sa source avant d’enregistrer.",
+  "Production variance (expected vs actual)": "Écart de production (prévu et réel)",
+  "Expected qty": "Qté prévue",
+  "Actual qty": "Qté utilisée",
+  "Variance": "Écart",
+  "Variance %": "Écart %",
+  "Vouchers": "Bons",
+  "Vouchers without expected qty": "Bons sans qté prévue",
+  "All posted production inputs in the selected period, in each ingredient's stock unit. A dash means unavailable: if any voucher lacks an expected quantity, the expected total and variance are unknown. A zero expectation has no percentage variance. Quantities are not totalled across ingredients.": "Toutes les consommations de production validées sur la période sélectionnée, dans l’unité de stock de chaque ingrédient. Un tiret indique une information indisponible : si un bon ne précise pas la quantité prévue, le total prévu et l’écart sont inconnus. Une prévision égale à zéro ne permet pas de calculer l’écart en pourcentage. Les quantités d’ingrédients différents ne sont pas additionnées."
 }
