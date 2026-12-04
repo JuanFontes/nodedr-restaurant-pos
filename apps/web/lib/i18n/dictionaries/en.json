@@ -390,5 +390,7 @@
   "May contain": "May contain",
   "Recorded warnings": "Recorded warnings",
   "Saved information may be out of date. Confirm with staff.": "Saved information may be out of date. Confirm with staff.",
-  "Unknown": "Unknown"
+  "Unknown": "Unknown",
+  "signup.setupTokenInvalid": "Enter a valid setup token. Ask the server operator for the current token.",
+  "signup.emailExists": "An account with this email already exists. Sign in or use a different email."
 }

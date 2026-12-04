@@ -17,7 +17,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { useRegister } from "@/hooks/use-auth";
 import { useI18n } from "@/lib/i18n/context";
-import { ApiError } from "@/lib/api";
+import { signupErrorKey } from "@/lib/signup-error";
 import { formResolver } from "@/lib/form-validation";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
 
@@ -90,7 +90,7 @@ function SignupForm({ setupTokenRequired }: { setupTokenRequired: boolean }) {
         router.push("/dashboard");
       },
       onError: (err) => {
-        toast.error(err instanceof ApiError ? err.message : "signup.failed");
+        toast.error(signupErrorKey(err));
       },
     });
   };

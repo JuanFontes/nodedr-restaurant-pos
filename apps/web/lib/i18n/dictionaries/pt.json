@@ -391,5 +391,7 @@
   "Recorded warnings": "Alertas registrados",
   "Saved information may be out of date. Confirm with staff.": "As informações salvas podem estar desatualizadas. Confirme com a equipe.",
   "Unknown": "Desconhecido",
-  "order #": "pedido #"
+  "order #": "pedido #",
+  "signup.setupTokenInvalid": "Informe um token de configuração válido. Peça o token atual ao administrador do servidor.",
+  "signup.emailExists": "Já existe uma conta com este e-mail. Entre na sua conta ou use outro e-mail."
 }

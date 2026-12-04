@@ -102,6 +102,8 @@ test('choosing a server dish maps add-ons by name and refuses to drop unknown on
   const other = { items: [{ menuItemId: 'loc-b', name: 'Chai', mods: [{ id: 'loc-m', name: 'Lemon' }] }] };
   const r = applyServerDishChoice(other, 0, 'dish-tea', serverMenu);
   assert.equal(r.ok, false);
+  assert.equal(r.errorCode, 'missingAddOns');
+  assert.deepEqual(r.errorValues, { names: 'Lemon' });
   assert.match(r.error, /Lemon/);
   assert.equal(other.items[0].menuItemId, 'loc-b', 'the line is unchanged on failure');
 });
@@ -110,5 +112,6 @@ test('a dish that cannot be sold from the phone cannot be chosen', () => {
   const sale = { items: [{ menuItemId: 'loc-a', name: 'Something', mods: [] }] };
   const r = applyServerDishChoice(sale, 0, 'dish-combo', serverMenu);
   assert.equal(r.ok, false);
+  assert.equal(r.errorCode, 'unavailable');
   assert.match(r.error, /cannot be sold/);
 });

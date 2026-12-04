@@ -390,5 +390,7 @@
   "May contain": "Può contenere",
   "Recorded warnings": "Avvertenze registrate",
   "Saved information may be out of date. Confirm with staff.": "Le informazioni salvate potrebbero non essere aggiornate. Conferma con il personale.",
-  "Unknown": "Sconosciuto"
+  "Unknown": "Sconosciuto",
+  "signup.setupTokenInvalid": "Inserisci un token di configurazione valido. Chiedi quello attuale all’amministratore del server.",
+  "signup.emailExists": "Esiste già un account con questa email. Accedi oppure usa un altro indirizzo."
 }

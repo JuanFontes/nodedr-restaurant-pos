@@ -3729,5 +3729,10 @@
   "Product status": "Status do produto",
   "Ingredient has allergen evidence on record — deactivate instead of deleting": "O ingrediente tem evidências de alérgenos registradas — desative em vez de excluir",
   "Supplier has allergen evidence on record — deactivate instead of deleting": "O fornecedor tem evidências de alérgenos registradas — desative em vez de excluir",
-  "This option group has allergen evidence on record. Remove it from the menu items instead of deleting it.": "Este grupo de opções tem evidências de alérgenos registradas. Remova o vínculo com os itens do cardápio em vez de excluir o grupo."
+  "This option group has allergen evidence on record. Remove it from the menu items instead of deleting it.": "Este grupo de opções tem evidências de alérgenos registradas. Remova o vínculo com os itens do cardápio em vez de excluir o grupo.",
+  "Use a lowercase code starting with a letter (up to 64 letters, numbers, hyphens or underscores).": "Use um código em letras minúsculas que comece com uma letra (até 64 letras, números, hífens ou sublinhados).",
+  "Enter an allergen name between 1 and 120 characters.": "Informe um nome de alérgeno entre 1 e 120 caracteres.",
+  "Track no more than 100 allergens.": "Cadastre no máximo 100 alérgenos.",
+  "Keep the list source within 2,000 characters.": "A fonte da lista deve ter no máximo 2.000 caracteres.",
+  "Check the allergen list and source before saving.": "Confira a lista de alérgenos e sua fonte antes de salvar."
 }

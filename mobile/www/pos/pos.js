@@ -6,6 +6,7 @@ import { computeBill, round2, settle, upiLink } from './lib/bill.js';
 import { dayOf, daysAgo, storedZone, today } from './lib/calendar.js';
 import { currencyCode, formatMoney, saleCurrency, supportsUpi } from './lib/money.js';
 import { setupLanguage, setupText } from './lib/setup-language.js';
+import { menuMatchLocale, menuMatchText, menuMismatchReason, menuMatchSummary } from './lib/menu-match-i18n.js';
 import { suggestCurrency, suggestRegion } from './lib/region-currency.js';
 import { escposReceipt, htmlReceipt, toBase64 } from './lib/receipt.js';
 import { completeCheckout, events, reservations, expenses, kots, kv, newId, nextKotNumber, nextLocalNumber, nextOrderNumber, orders, readEverything, refunds, replaceEverything, sales, saveKotWithOrder, savePendingSale, shifts } from './lib/store.js';
@@ -59,6 +60,12 @@ const transactionTime = (value) => new Date(value).toLocaleString(undefined, { t
 const transactionDate = (value) => new Date(value).toLocaleDateString(undefined, { timeZone: restaurantZone() });
 const money = (value) => formatMoney(value, S.snap.restaurant.currency);
 const billMoney = (sale, value) => formatMoney(value, saleCurrency(sale, S.snap.restaurant));
+const matchLanguage = () => {
+  let saved;
+  try { saved = localStorage.getItem('nodedr-locale'); } catch { /* Device language still works when storage is blocked. */ }
+  return menuMatchLocale(saved, navigator.language);
+};
+const matchText = (key, values) => menuMatchText(matchLanguage(), key, values);
 const currencyLabel = (currency = S.snap.restaurant.currency) => currencyCode(currency) ? ` (${currencyCode(currency)})` : '';
 
 let SJ = null; // the open Stock journal form (see "stock journal" below); null when its sheet is closed
@@ -799,7 +806,7 @@ function connectSheet(message) {
           closeSheet();
           S.snap = server;
           S.view = 'sync';
-          S.note = { text: `Connected. ${r.matched} sale${r.matched === 1 ? '' : 's'} ready to send${r.unmatched ? `, ${r.unmatched} with dishes the server does not have${r.dishes?.length ? `: ${r.dishes.slice(0, 6).join(', ')}${r.dishes.length > 6 ? '…' : ''}` : ''} (see Sales)` : ''}.` };
+          S.note = { text: menuMatchSummary(r, matchLanguage()) };
           render();
         } catch (e) {
           let message = e.message;
@@ -836,7 +843,7 @@ function shell() {
     ...(S.snap.local ? [['menu', 'Menu', ICON.menu]] : []),
     ...(!S.snap.local ? [['shift', 'Shift', ICON.sync]] : []),
     ...(kitchenOn() ? [['kitchen', 'Kitchen', ICON.menu || ICON.sales]] : []),
-    ['sales', 'Sales', ICON.sales],
+    ['sales', matchText('sales'), ICON.sales],
     ['sync', 'Sync', ICON.sync],
   ];
   $('app').innerHTML = `
@@ -1982,7 +1989,7 @@ async function viewTables() {
 // ------------------------------------------------------------------- sales ---
 async function viewSales() {
   const all = await sales.all();
-  const label = { pending: 'Waiting to sync', synced: 'Synced', refused: 'Needs attention', dismissed: 'Set aside' };
+  const label = Object.fromEntries(['pending', 'synced', 'refused', 'dismissed'].map(status => [status, matchText(status)]));
   const attentionSales = all.filter((x) => x.status === 'refused');
   const nAttention = attentionSales.length;
   const attentionDishes = [...new Set(attentionSales.flatMap((x) => x.unmatchedDishes || []))];
@@ -2005,7 +2012,7 @@ async function viewSales() {
     ${owed.length ? `<button class="card mt owed" id="owed" style="width:100%;text-align:left"><b>Money owed</b> <span class="badge">${owed.length}</span><div class="tot big"><span>${owed.length} bill${owed.length === 1 ? '' : 's'} to collect</span><span>${money(owedTotal)}</span></div></button>` : ''}
     <button class="btn line block mt" id="books">Books &amp; backup: expenses, close the day, reports</button>
     ${S.pending ? `<div class="note warn" role="status">${S.pending} sale${S.pending > 1 ? 's' : ''} saved on this phone, not on the server yet.</div>` : ''}
-    ${nAttention ? `<div class="note bad" role="status">${nAttention} sale${nAttention > 1 ? 's were' : ' was'} refused by the server and still need${nAttention > 1 ? '' : 's'} a decision. Open ${nAttention > 1 ? 'each' : 'it'} to retry or set aside.${attentionDishes.length ? ` Dishes to match: ${esc(attentionDishes.slice(0, 6).join(', '))}${attentionDishes.length > 6 ? '…' : ''}.` : ''}</div>` : ''}
+    ${nAttention ? `<div class="note bad" role="status" lang="${matchLanguage()}">${esc(matchText(nAttention === 1 ? 'refusedOne' : 'refusedOther', { count: nAttention }))}${attentionDishes.length ? ` ${esc(matchText('attention', { names: attentionDishes.slice(0, 6).join(', ') + (attentionDishes.length > 6 ? '…' : '') }))}` : ''}</div>` : ''}
     ${nReview ? `<div class="note warn" role="status">${nReview} sale${nReview > 1 ? 's were' : ' was'} recorded at a price that differs from the server's menu. Open to see which.</div>` : ''}
     <div class="mt">${
       all
@@ -2026,11 +2033,11 @@ async function viewSales() {
           `<header><h2>${esc(s.localNumber)}</h2><button class="x" data-close aria-label="Close">&times;</button></header>
            <div class="body">
              <p><span class="status ${s.status}">${label[s.status]}</span> ${s.serverOrderNumber ? `Server order #${esc(s.serverOrderNumber)}` : ''}</p>
-             ${s.status === 'refused' ? `<div class="note bad"><b>${esc(REFUSAL_TITLE[s.refusedCode] || REFUSAL_TITLE.OTHER)}</b><br>${esc(s.refusedReason)}${unmatchedNote(s)}<br><small>The sale is still on this phone; nothing was sent to the server. ${esc(REFUSAL_HELP[s.refusedCode] || REFUSAL_HELP.OTHER)}</small></div>
-               <button class="btn block mt" id="retry">Try sending again</button>
+             ${s.status === 'refused' ? `<div class="note bad"><b>${esc(s.refusedCode === 'MENU_MISMATCH' ? matchText('refusalTitle') : REFUSAL_TITLE[s.refusedCode] || REFUSAL_TITLE.OTHER)}</b><br>${esc(s.refusedCode === 'MENU_MISMATCH' ? menuMismatchReason(s, matchLanguage()) : s.refusedReason)}${unmatchedNote(s)}<br><small>${esc(s.refusedCode === 'MENU_MISMATCH' ? matchText('saved') : 'The sale is still on this phone; nothing was sent to the server.')} ${esc(s.refusedCode === 'MENU_MISMATCH' ? matchText('refusalHelp') : REFUSAL_HELP[s.refusedCode] || REFUSAL_HELP.OTHER)}</small></div>
+               <button class="btn block mt" id="retry">${esc(s.refusedCode === 'MENU_MISMATCH' ? matchText('retry') : 'Try sending again')}</button>
                ${menuMatchPicker(s)}
-               <button class="btn line block mt" id="aside">Set aside (keep a copy here)</button>` : ''}
-             ${s.status === 'dismissed' ? `<div class="note">Set aside on ${esc(transactionTime(s.dismissedAt))}. The server does not have this sale. It is kept here as a record.</div><button class="btn line block mt" id="retry">Try sending again</button>` : ''}
+               <button class="btn line block mt" id="aside">${esc(s.refusedCode === 'MENU_MISMATCH' ? matchText('aside') : 'Set aside (keep a copy here)')}</button>` : ''}
+             ${s.status === 'dismissed' ? `<div class="note">${esc(matchText('asideNote', { date: transactionTime(s.dismissedAt) }))}</div><button class="btn line block mt" id="retry">${esc(matchText('retry'))}</button>` : ''}
              ${s.review && s.review.length ? `<div class="note warn"><b>Recorded at the price shown on this phone</b><br>${s.review.map((r) => `${esc(r.name)}: charged ${billMoney(s, r.phonePrice)}, server menu now ${billMoney(s, r.serverPrice)}`).join('<br>')}<br><small>The customer paid what the phone showed, so the receipt was not changed. The server order carries a review note.</small></div>` : ''}
              ${s.customer ? `<p class="mute">For ${esc([s.customer.name, s.customer.phone].filter(Boolean).join(' · '))}</p>` : ''}${s.staffName ? `<p class="mute">Taken by ${esc(s.staffName)}</p>` : ''}
              ${s.items.map((i) => `<div class="tot"><span>${i.quantity} &times; ${esc(i.name)}</span><span>${billMoney(s, i.price * i.quantity)}</span></div>`).join('')}
@@ -2053,9 +2060,9 @@ async function viewSales() {
               const errorEl = p.querySelector('#match-error');
               let error = '';
               for (const sel of p.querySelectorAll('[data-dish-line]')) {
-                if (!sel.value) { error = 'Choose a dish for every line listed above.'; break; }
+                if (!sel.value) { error = matchText('everyLine'); break; }
                 const r = applyServerDishChoice(s, Number(sel.dataset.dishLine), sel.value, S.snap.items || []);
-                if (!r.ok) { error = r.error; break; }
+                if (!r.ok) { error = matchText(r.errorCode, r.errorValues); break; }
               }
               if (error) { if (errorEl) errorEl.textContent = error; return; }
               await sales.put(s);
@@ -2065,7 +2072,7 @@ async function viewSales() {
             };
             if (p.querySelector('#aside'))
               p.querySelector('#aside').onclick = async () => {
-                if (!confirm('Set this sale aside? It stays on this phone as a record but will not be sent to the server unless you try again.')) return;
+                if (!confirm(s.refusedCode === 'MENU_MISMATCH' ? matchText('confirmAside') : 'Set this sale aside? It stays on this phone as a record but will not be sent to the server unless you try again.')) return;
                 s.status = 'dismissed';
                 s.dismissedAt = new Date().toISOString();
                 await sales.put(s);
@@ -2529,7 +2536,6 @@ const REFUSAL_TITLE = {
   PAYMENT_REJECTED: 'The server did not accept the payment or discount',
   DISCOUNT_NOT_ALLOWED: 'This account may not give that discount',
   SALE_TOO_OLD: 'This sale is too old to add automatically',
-  MENU_MISMATCH: 'Dishes on this bill do not match the server menu',
   OTHER: 'The server did not accept this sale',
 };
 const REFUSAL_HELP = {
@@ -2540,13 +2546,12 @@ const REFUSAL_HELP = {
   PAYMENT_REJECTED: 'Ask the owner to check the discount limit or payment, then try again.',
   DISCOUNT_NOT_ALLOWED: 'Ask a manager to enter this sale, or sign in with an account that may give discounts.',
   SALE_TOO_OLD: 'Check this phone\'s date and time, then ask the owner to enter the sale by hand.',
-  MENU_MISMATCH: 'Pick the matching dish below (or ask the owner to add it on the full app), then try again.',
   OTHER: 'Ask the owner, then try again or set it aside.',
 };
 
 /** Dish names the phone could not match, shown so the owner knows what to fix. */
 function unmatchedNote(s) {
-  return s.unmatchedDishes?.length ? `<br><b>Not on the server menu: ${esc(s.unmatchedDishes.join(', '))}</b>` : '';
+  return s.unmatchedDishes?.length ? `<br><b>${esc(matchText('missing', { names: s.unmatchedDishes.join(', ') }))}</b>` : '';
 }
 
 /** A picker for each refused line, so a rename or different spelling can be resolved on the phone. */
@@ -2555,11 +2560,11 @@ function menuMatchPicker(s) {
   if (S.snap?.local) return ''; // no server menu to pick from while disconnected
   const dishes = (S.snap.items || []).filter((i) => i.sellOffline !== false);
   if (!dishes.length) return '';
-  return `<div class="note warn"><b>Choose the matching server dish</b><p class="mute">These lines could not be matched by name. Pick the dish each one refers to, then send again.</p>
-    ${s.unmatchedLines.map((idx) => `<label style="display:block;margin-top:.5rem"><span class="mute">${esc(s.items[idx]?.name || 'Dish')}</span>
-      <select data-dish-line="${idx}" style="width:100%"><option value="">Choose a dish…</option>${dishes.map((i) => `<option value="${esc(i.id)}">${esc(i.name)} — ${billMoney(i.price)}</option>`).join('')}</select></label>`).join('')}
+  return `<div class="note warn" lang="${matchLanguage()}"><b>${esc(matchText('title'))}</b><p class="mute">${esc(matchText('explanation'))}</p>
+    ${s.unmatchedLines.map((idx) => `<label style="display:block;margin-top:.5rem"><span class="mute">${esc(s.items[idx]?.name || matchText('dish'))}</span>
+      <select data-dish-line="${idx}" style="width:100%"><option value="">${esc(matchText('choose'))}</option>${dishes.map((i) => `<option value="${esc(i.id)}">${esc(i.name)} — ${money(i.price)}</option>`).join('')}</select></label>`).join('')}
     <p class="mute" id="match-error" role="status"></p>
-    <button class="btn block mt" id="use-dishes">Use these dishes, then try again</button></div>`;
+    <button class="btn block mt" id="use-dishes">${esc(matchText('use'))}</button></div>`;
 }
 
 /** Local and online server cards: reachability, version, speed and what the server supports. */

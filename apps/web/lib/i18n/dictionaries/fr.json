@@ -320,5 +320,7 @@
   "Recorded warnings": "Avertissements enregistrés",
   "Saved information may be out of date. Confirm with staff.": "Les informations enregistrées peuvent être périmées. Vérifiez auprès du personnel.",
   "Unknown": "Inconnu",
-  "order #": "commande #"
+  "order #": "commande #",
+  "signup.setupTokenInvalid": "Saisissez un jeton de configuration valide. Demandez le jeton actuel à l’administrateur du serveur.",
+  "signup.emailExists": "Un compte utilise déjà cette adresse e-mail. Connectez-vous ou utilisez une autre adresse."
 }
