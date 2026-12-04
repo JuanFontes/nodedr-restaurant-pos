@@ -123,6 +123,41 @@ enforcement switch is introduced. API fixtures do not validate backend business 
 the Socket.IO protocol, payment settlement or physical printers. The YouTube frame is a
 network fixture; this checks the permitted origin, not the external video service.
 
+### Browser console before and after
+
+These Chrome DevTools captures compare production builds of master `65de467` and
+the fix at `773ae45`. Both use **report-only**, the same Chrome version, English,
+dark mode, a 720 × 900 page viewport and synthetic setup-status data. DevTools is
+attached before loading `/login`; its console has no text filter. Entering a
+one-character password exercises client validation without submitting credentials.
+No enforcement header or deliberate inline probe is used for this comparison.
+
+In this reproduction, the earlier build emitted **26 CSP violations**: 24
+`script-src-elem` events and two `script-src` eval events. The fixed build emitted
+**zero**. These counts describe this page load and validation attempt, not every
+possible application flow. Report-only allows the page to run in both versions.
+The red password message is expected form validation, not a runtime failure.
+
+<details>
+<summary>Before — missing script nonces and eval reports</summary>
+
+![Earlier production login with CSP reports in Chrome DevTools](assets/csp-console-before.png)
+
+</details>
+
+<details>
+<summary>After — the same validation, with no CSP reports</summary>
+
+![Fixed production login with an empty Chrome DevTools console](assets/csp-console-after.png)
+
+</details>
+
+To check a configured test installation manually, open DevTools before navigating
+to `/login`, keep all default console levels visible, enter a valid-format test
+email and a one-character password, and select **Sign in**. Confirm the validation
+message appears without CSP reports. Use a fresh page load when comparing builds;
+old reports in a preserved console are not evidence of a new violation.
+
 ## Promotion and rollback
 
 Before considering enforcement:
